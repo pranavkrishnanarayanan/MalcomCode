@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Tune Mentor - ABRSM Practice Coach</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+  <style>
+    body { margin:0; padding:0; font-family:'Poppins',sans-serif;
+      background: linear-gradient(135deg,#67117b,#0f172a); color:#fff;
+      display:flex; flex-direction:column; align-items:center; min-height:100vh; }
+    h1,h2 { margin:20px 0; font-weight:600; text-align:center; }
+    .container { background: rgba(255,255,255,0.05); padding:20px; border-radius:15px;
+      box-shadow:0 4px 15px rgba(0,0,0,0.4); max-width:760px; width:92%; margin-bottom:20px; }
+    label { display:block; margin:10px 0 5px; }
+    select,input,button { font-family:'Poppins',sans-serif; width:100%; padding:10px; border-radius:8px; border:none; margin-bottom:12px; }
+    button { background:#9333ea; color:#fff; font-weight:600; cursor:pointer; transition:background .3s; }
+    button:hover { background:#7e22ce; }
+    .row { display:flex; gap:10px; }
+    .row>* { flex:1; }
+    .hidden { display:none; }
+    .card { background: rgba(255,255,255,0.08); padding:14px; border-radius:12px; margin-top:10px; }
+    .pill { display:inline-block; padding:4px 10px; border-radius:999px; background: rgba(255,255,255,0.12); margin-right:8px; font-size:12px; }
+    ul { margin:8px 0 0 18px; }
+    .muted { opacity:.85; font-size:13px; }
+    .warn { background: rgba(255,165,0,0.15); border: 1px solid rgba(255,165,0,0.4); }
+    .bad { background: rgba(255,0,0,0.12); border: 1px solid rgba(255,0,0,0.35); }
+  </style>
+</head>
+<body>
+
+  <div id="registrationPage" class="container" style="max-width:420px;margin-top:40px;background:#fff;color:#000;">
+    <h2 style="color:#67117b;">Tune Mentor Registration</h2>
+    <input type="text" id="regName" placeholder="Enter your name" />
+    <select id="regAge">
+      <option value="">Select age</option>
+      <option>Under 12</option><option>12-18</option><option>18-30</option><option>30+</option>
+    </select>
+    <select id="regInstrument">
+      <option value="">Select instrument</option>
+      <option>Piano</option><option>Violin</option><option>Viola</option><option>Cello</option><option>Double Bass</option>
+      <option>Flute</option><option>Oboe</option><option>Clarinet</option><option>Bassoon</option><option>Saxophone</option>
+      <option>Trumpet</option><option>Horn</option><option>Trombone</option><option>Euphonium</option><option>Tuba</option>
+      <option>Harp</option><option>Guitar</option><option>Voice</option><option>Percussion</option>
+    </select>
+    <select id="regLevel">
+      <option value="">Select level</option>
+      <option>Beginner</option><option>Intermediate</option><option>Advanced</option><option>Professional</option>
+    </select>
+    <button id="startAppBtn">Get Started</button>
+  </div>
+
+  <div id="mainApp" class="hidden">
+    <h1>🎶 Tune Mentor - ABRSM Practice Coach</h1>
+
+    <div class="container">
+      <div class="row">
+        <div>
+          <label>Piece name (free text)</label>
+          <input id="pieceName" placeholder="e.g., ABRSM Grade 4 List A No.2" />
+        </div>
+        <div>
+          <label>Goal</label>
+          <select id="goal">
+            <option>ABRSM</option><option>Technique</option><option>Rhythm</option><option>Intonation</option><option>Audition</option>
+          </select>
+        </div>
+      </div>
+
+      <label>Upload sheet music (MusicXML/MIDI best; PDF supported via OMR)</label>
+      <input type="file" id="scoreFile" accept=".mid,.midi,.xml,.musicxml,.mxl,.pdf" />
+      <div class="muted">If scan/transcription is unreliable, note-level claims will be disabled automatically.</div>
+
+      <hr style="border:0;border-top:1px solid rgba(255,255,255,0.12);margin:14px 0;" />
+
+      <h2 style="margin:0 0 10px;">Recording</h2>
+      <div class="row">
+        <button id="recordBtn">🎤 Record</button>
+        <button id="stopBtn" class="hidden">⏹ Stop</button>
+      </div>
+
+      <label>Or upload audio/video</label>
+      <input type="file" id="recordingFile" accept="audio/*,video/*" />
+      <audio id="playback" controls class="hidden" style="width:100%;margin-top:10px;"></audio>
+
+      <button id="analyzeBtn">✅ Analyze</button>
+      <div id="status" class="card muted">Upload a recording and optionally sheet music, then click Analyze.</div>
+      <div id="result" class="card hidden"></div>
+    </div>
+  </div>
+
+<script>
+  const startAppBtn = document.getElementById("startAppBtn");
+  const registrationPage = document.getElementById("registrationPage");
+  const mainApp = document.getElementById("mainApp");
+
+  startAppBtn.addEventListener("click", () => {
+    const name = document.getElementById("regName").value.trim();
+    const age = document.getElementById("regAge").value;
+    const instrument = document.getElementById("regInstrument").value;
+    const level = document.getElementById("regLevel").value;
+    if (!name || !age || !instrument || !level) { alert("Fill all fields."); return; }
+    window.__TM = { name, age, instrument, level };
+    registrationPage.classList.add("hidden");
+    mainApp.classList.remove("hidden");
+  });
+
+  const recordBtn = document.getElementById("recordBtn");
+  const stopBtn = document.getElementById("stopBtn");
+  const playback = document.getElementById("playback");
+  const statusBox = document.getElementById("status");
+  const analyzeBtn = document.getElementById("analyzeBtn");
+
+  let mediaRecorder=null, audioChunks=[], recordedBlob=null, streamRef=null;
+
+  recordBtn.addEventListener("click", async () => {
+    recordedBlob=null; audioChunks=[]; playback.classList.add("hidden");
+    try {
+      streamRef = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaRecorder = new MediaRecorder(streamRef);
+      mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+      mediaRecorder.onstop = () => {
+        recordedBlob = new Blob(audioChunks, { type:"audio/webm" });
+        playback.src = URL.createObjectURL(recordedBlob);
+        playback.classList.remove("hidden");
+        statusBox.textContent = "Recorded. Add sheet music (optional) and click Analyze.";
+        if (streamRef) streamRef.getTracks().forEach(t=>t.stop());
+        streamRef=null;
+      };
+      mediaRecorder.start();
+      statusBox.textContent = "Recording... click Stop when done.";
+      recordBtn.classList.add("hidden"); stopBtn.classList.remove("hidden");
+    } catch (err) {
+      statusBox.textContent = "Microphone access denied/unavailable.";
+    }
+  });
+
+  stopBtn.addEventListener("click", () => {
+    if (mediaRecorder && mediaRecorder.state==="recording") mediaRecorder.stop();
+    stopBtn.classList.add("hidden"); recordBtn.classList.remove("hidden");
+  });
+
+  analyzeBtn.addEventListener("click", async () => {
+    const scoreFile = document.getElementById("scoreFile").files[0] || null;
+    const uploadRecording = document.getElementById("recordingFile").files[0] || null;
+    const pieceName = document.getElementById("pieceName").value.trim() || "Unknown piece";
+    const goal = document.getElementById("goal").value;
+
+    let recordingFile = uploadRecording;
+    if (!recordingFile && recordedBlob) recordingFile = new File([recordedBlob], "recording.webm", { type:"audio/webm" });
+    if (!recordingFile) { alert("Record or upload a recording first."); return; }
+
+    const { instrument, level } = window.__TM || { instrument:"Unknown", level:"Unknown" };
+
+    const form = new FormData();
+    form.append("recording", recordingFile);
+    if (scoreFile) form.append("score", scoreFile);
+    form.append("instrument", instrument);
+    form.append("level", level);
+    form.append("goal", goal);
+    form.append("piece", pieceName);
+    form.append("mode", "auto");
+
+    statusBox.textContent = "Analyzing... (DSP + OMR if PDF + ABRSM feedback)";
+    document.getElementById("result").classList.add("hidden");
+
+    try {
+      const res = await fetch("/api/analyze", { method:"POST", body: form });
+      const data = await res.json();
+      if (!res.ok) { statusBox.textContent = "Error: " + (data.error || "Unknown"); return; }
+      renderResult(data);
+      statusBox.textContent = `Done. Mode: ${data.mode_used}. Note-level: ${data.note_level_possible ? "ON" : "OFF"}. Confidence: ${data.confidence?.level || "n/a"}`;
+    } catch(e) {
+      statusBox.textContent = "Network error: " + e;
+    }
+  });
+
+  function renderResult(data) {
+    const box = document.getElementById("result");
+    box.innerHTML = "";
+
+    const fb = data.feedback;
+    const dsp = data.dsp;
+    const na = data.note_alignment;
+    const conf = data.confidence || null;
+
+    if (conf) {
+      const c = document.createElement("div");
+      c.className = "card " + (conf.level==="low" ? "bad" : (conf.level==="medium" ? "warn" : ""));
+      const reasons = (conf.reasons || []).map(r => `<li>${escapeHtml(r)}</li>`).join("");
+      c.innerHTML = `
+        <div><b>Confidence</b> — <span class="pill">${conf.level.toUpperCase()}</span> <span class="pill">${conf.score}/100</span></div>
+        ${data.score_warning ? `<div class="muted" style="margin-top:6px;">${escapeHtml(data.score_warning)}</div>` : ""}
+        ${reasons ? `<ul>${reasons}</ul>` : `<div class="muted" style="margin-top:6px;">No issues detected.</div>`}
+      `;
+      box.appendChild(c);
+    }
+
+    const header = document.createElement("div");
+    header.className = "card";
+    header.innerHTML = `
+      <div>
+        <span class="pill">Mark: <b>${fb.piece_mark_30}/30</b></span>
+        <span class="pill">Band: <b>${fb.result_band}</b></span>
+        <span class="pill">Tempo: <b>${(dsp.tempo_bpm || 0).toFixed(1)} BPM</b></span>
+        <span class="pill">Engine: <b>${escapeHtml(dsp.engine || "n/a")}</b></span>
+      </div>
+      <div class="muted" style="margin-top:8px;">
+        Duration: ${(dsp.duration_s || 0).toFixed(1)}s • Events: ${dsp.note_count_est || 0}
+        ${dsp.polyphonic_quality !== null && dsp.polyphonic_quality !== undefined ? ` • PolyQuality: ${(dsp.polyphonic_quality*100).toFixed(1)}%` : ""}
+        ${na ? ` • Match: matched ${na.matched}, mismatches ${na.mismatches}, missed ${na.missed}, extra ${na.extra}` : ""}
+      </div>
+    `;
+    box.appendChild(header);
+
+    box.appendChild(simpleCard("Subscores",
+      `Tone: ${fb.subscores.tone_10}/10 • Technique: ${fb.subscores.technique_10}/10 • Rhythm: ${fb.subscores.rhythm_10}/10 • Musicality/Style: ${fb.subscores.musicality_style_10}/10`
+    ));
+    box.appendChild(listCard("Strengths", fb.strengths));
+    box.appendChild(listCard("Top fixes", fb.top_fixes));
+    box.appendChild(listCard("Practice plan", fb.practice_plan));
+
+    const tcard = document.createElement("div");
+    tcard.className = "card";
+    tcard.innerHTML = `<div><b>Timestamped notes</b></div>`;
+    const ul = document.createElement("ul");
+    (fb.timestamped_notes || []).forEach(x => {
+      const li = document.createElement("li");
+      li.innerHTML = `<b>${x.t_start.toFixed(2)}–${x.t_end.toFixed(2)}s</b>: ${escapeHtml(x.issue)} — <span class="muted">${escapeHtml(x.what_to_do)}</span>`;
+      ul.appendChild(li);
+    });
+    tcard.appendChild(ul);
+    tcard.innerHTML += `<div class="muted" style="margin-top:8px;">${escapeHtml(fb.confidence_note)}</div>`;
+    box.appendChild(tcard);
+
+    if (na && na.details && na.details.length) {
+      const m = document.createElement("div");
+      m.className = "card";
+      m.innerHTML = `<div><b>Detected mismatches (sample)</b></div>`;
+      const ul2 = document.createElement("ul");
+      na.details.forEach(d => {
+        const li = document.createElement("li");
+        li.textContent = `${(d.t||0).toFixed(2)}s: similarity ${(d.similarity*100).toFixed(0)}% | expected [${(d.expected_names||[]).join(", ")}] vs played [${(d.played_names||[]).join(", ")}]`;
+        ul2.appendChild(li);
+      });
+      m.appendChild(ul2);
+      box.appendChild(m);
+    }
+
+    box.classList.remove("hidden");
+  }
+
+  function listCard(title, items) {
+    const c = document.createElement("div");
+    c.className = "card";
+    c.innerHTML = `<div><b>${escapeHtml(title)}</b></div>`;
+    const ul = document.createElement("ul");
+    (items || []).forEach(s => { const li=document.createElement("li"); li.textContent=s; ul.appendChild(li); });
+    c.appendChild(ul);
+    return c;
+  }
+  function simpleCard(title, text) {
+    const c = document.createElement("div");
+    c.className = "card";
+    c.innerHTML = `<div><b>${escapeHtml(title)}</b></div><div class="muted" style="margin-top:6px;">${escapeHtml(text)}</div>`;
+    return c;
+  }
+  function escapeHtml(str) {
+    return String(str || "").replace(/[&<>"']/g, s => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;" }[s]));
+  }
+</script>
+</body>
+</html>
